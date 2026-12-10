@@ -26,6 +26,15 @@ namespace Dune
   namespace Python
   {
 
+    using std::to_string;
+
+    template< class K >
+    inline static std::string to_string ( const std::complex< K >& x )
+    {
+      return to_string( x.real() ) + std::string("+") + to_string( x.imag() ) + std::string("j");
+    }
+
+
     // registerFieldMatrix
     // -------------------
 
@@ -63,7 +72,7 @@ namespace Dune
             {
               s += (i > 0 ? "\n(" : "(");
               for( int j = 0; j < n; ++j )
-                s += (j > 0 ? ", " : "") + std::to_string( self[ i ][ j ] );
+                s += (j > 0 ? ", " : "") + to_string( self[ i ][ j ] );
               s += std::string( ") ");
             }
             return s += ")";

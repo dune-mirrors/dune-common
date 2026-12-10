@@ -90,17 +90,32 @@ def FieldVector(values):
     """Construct a new FieldVector"""
 
     values = list(values)
-    fv = "FieldVector_" + str(len(values))
+    fieldType = 'double'
+    if len(values) > 0:
+        if isinstance(values[0], complex):
+            fieldType = 'complex'
+        elif isinstance(values[0], int):
+            fieldType = 'int'
+
+    fv = "FieldVector_" + fieldType + "_" + str(len(values))
     try:
         return globals()[fv](values)
-    except KeyError:
-        try:
-            # try to import pre-compiled version from _common
-            from importlib import import_module
-            cls = getattr(import_module('dune.common'), 'FieldVector_double_'+str(len(values)))
-        except (ImportError,AttributeError):
+    except KeyError, RuntimeError:
+        compileClass = True
+        if fieldType == "double":
+            try:
+                # try to import pre-compiled version from _common
+                from importlib import import_module
+                cls = getattr(import_module('dune.common'), 'FieldVector_double_'+str(len(values)))
+                compileClass = False
+            except (ImportError,AttributeError):
+                pass
+
+        if compileClass:
             # otherwise create module
-            typeName = "Dune::FieldVector< double ," + str(len(values)) + " >"
+            if fieldType == 'complex':
+                fieldType = 'std::complex< double >'
+            typeName = "Dune::FieldVector< " + fieldType + ", " + str(len(values)) + " >"
             includes = []
             cls = _loadVec(includes, typeName).FieldVector
 

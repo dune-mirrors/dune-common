@@ -7,6 +7,7 @@
 
 #include <cstddef>
 
+#include <complex>
 #include <algorithm>
 #include <stdexcept>
 #include <string>
@@ -35,6 +36,12 @@ namespace Dune
     inline static std::string to_string ( const FieldVector< K, size > &x )
     {
       return "(" + join( ", ", [] ( auto &&x ) { return to_string( x ); }, x.begin(), x.end() ) + ")";
+    }
+
+    template< class K, int size >
+    inline static std::string to_string ( const FieldVector< std::complex<K>, size > &x )
+    {
+      return "(" + join( ", ", [] ( auto &&x ) { return to_string( x.real() ) + std::string("+") + to_string( x.imag() )+ std::string("j"); }, x.begin(), x.end() ) + ")";
     }
 
 
