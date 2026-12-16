@@ -6,6 +6,7 @@
 #define DUNE_COMMON_MULTIDIMENSIONAL_HH
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <iterator>
 #include <ranges>
@@ -202,10 +203,22 @@ namespace Impl {
       return *this;
     }
 
+    constexpr IndexSpaceIterator operator++ (int) noexcept
+    {
+      IndexSpaceIterator tmp = *this;
+      ++*this;
+      return tmp;
+    }
+
     constexpr bool operator== (const IndexSpaceIterator& other) const noexcept
     {
       return position_ == other.position_;
     }
+
+  protected:
+    // The linear position, used by the facade for the distance `it1 - it2`
+    friend Dune::IteratorFacadeAccess;
+    constexpr const std::size_t& baseIterator () const noexcept { return position_; }
 
   private:
     Extents extents_ = {};
@@ -245,20 +258,22 @@ namespace Impl {
   class MultiDimensionalStorage
   {
   public:
+    constexpr MultiDimensionalStorage () requires std::default_initializable<T> = default;
     constexpr explicit MultiDimensionalStorage (T&& t) : value_{std::move(t)} {}
     constexpr const T& get () const noexcept { return value_; }
   private:
-    T value_;
+    T value_ = {};
   };
 
   template <class T>
   class MultiDimensionalStorage<T&>
   {
   public:
+    constexpr MultiDimensionalStorage () = default;
     constexpr explicit MultiDimensionalStorage (T& t) : ptr_{&t} {}
     constexpr T& get () const noexcept { return *ptr_; }
   private:
-    T* ptr_;
+    T* ptr_ = nullptr;
   };
 
   template <class T>
@@ -291,6 +306,9 @@ namespace Impl {
       constexpr Iterator (const RowView* row, index_type j) : row_{row}, j_{j} {}
 
       constexpr reference operator* () const { return (*row_)[j_]; }
+
+      //! The column index of the current element
+      constexpr index_type index () const noexcept { return j_; }
 
     protected:
       friend Dune::IteratorFacadeAccess;
@@ -343,6 +361,103 @@ namespace Impl {
     index_type i_;
   };
 
+  // Range of the rows of a rank-2 multi-dimensional object. The iterator provides
+  // the row index by `index()`.
+  template <class Storage>
+  class RowRange
+  {
+    using matrix_type = std::remove_cvref_t<decltype(std::declval<const Storage&>().get())>;
+    using index_type = typename matrix_type::index_type;
+    using row_type = RowView<Storage>;
+
+    class Iterator
+      : public Dune::IteratorFacade<Iterator, std::random_access_iterator_tag, row_type, row_type>
+    {
+    public:
+      constexpr Iterator () = default;
+      constexpr Iterator (const Storage& storage, index_type i) : storage_{storage}, i_{i} {}
+
+      constexpr row_type operator* () const { return row_type{storage_, i_}; }
+
+      //! The row index of the current row
+      constexpr index_type index () const noexcept { return i_; }
+
+    protected:
+      friend Dune::IteratorFacadeAccess;
+      constexpr const index_type& baseIterator () const noexcept { return i_; }
+      constexpr index_type& baseIterator () noexcept { return i_; }
+
+    private:
+      Storage storage_ = {};
+      index_type i_ = 0;
+    };
+
+  public:
+    using iterator = Iterator;
+    using const_iterator = Iterator;
+
+    constexpr explicit RowRange (Storage storage) : storage_{std::move(storage)} {}
+
+    constexpr iterator begin () const { return iterator{storage_, 0}; }
+    constexpr iterator end () const { return iterator{storage_, storage_.get().extent(0)}; }
+    constexpr std::size_t size () const { return std::size_t(storage_.get().extent(0)); }
+
+  private:
+    Storage storage_;
+  };
+
+  // Range of all elements of a multi-dimensional object in row-major order. The
+  // iterator provides the multi-index of the current element by `index()`.
+  template <class Storage>
+  class EntryRange
+  {
+    using md_type = std::remove_cvref_t<decltype(std::declval<const Storage&>().get())>;
+    using extents_type = typename md_type::extents_type;
+    using multi_index_type = std::array<typename extents_type::index_type, extents_type::rank()>;
+    using index_iterator = IndexSpaceIterator<extents_type>;
+    using reference = decltype(std::declval<const Storage&>().get()[std::declval<const multi_index_type&>()]);
+
+    class Iterator
+      : public Dune::IteratorFacade<Iterator, std::forward_iterator_tag,
+          std::remove_cvref_t<reference>, reference>
+    {
+    public:
+      constexpr Iterator () = default;
+      constexpr Iterator (const Storage& storage, index_iterator it) : storage_{storage}, it_{it} {}
+
+      constexpr reference operator* () const { return storage_.get()[*it_]; }
+
+      //! The multi-index of the current element, returned by value
+      constexpr multi_index_type index () const noexcept { return *it_; }
+
+    protected:
+      friend Dune::IteratorFacadeAccess;
+      constexpr const index_iterator& baseIterator () const noexcept { return it_; }
+      constexpr index_iterator& baseIterator () noexcept { return it_; }
+
+    private:
+      Storage storage_ = {};
+      index_iterator it_ = {};
+    };
+
+  public:
+    using iterator = Iterator;
+    using const_iterator = Iterator;
+
+    constexpr explicit EntryRange (Storage storage)
+      : storage_{std::move(storage)}
+      , indices_{extents_type(storage_.get().extents())}
+    {}
+
+    constexpr iterator begin () const { return iterator{storage_, indices_.begin()}; }
+    constexpr iterator end () const { return iterator{storage_, indices_.end()}; }
+    constexpr std::size_t size () const { return indices_.size(); }
+
+  private:
+    Storage storage_;
+    IndexSpaceRange<extents_type> indices_;
+  };
+
 } // end namespace Impl
 
 
@@ -363,17 +478,21 @@ constexpr auto indicesOf (const T& t)
 /**
  * \brief A range of all elements of `t`, in row-major order of the multi-indices.
  *
- * The range has a `size()` equal to the number of elements in the index space.
+ * The range has a `size()` equal to the number of elements in the index space. The
+ * iterator provides the multi-index of the current element by `index()`, so that
+ * `Dune::sparseRange` gives the elements together with their multi-indices:
+ * \code{.cpp}
+   for (auto&& [entry, index] : sparseRange(entriesOf(t)))
+     entry = index[0] + index[1];
+ * \endcode
  *
  * \note The range refers to `t`. Thus, `t` must be an lvalue that lives longer than the range.
  */
 template <Concept::MultiDimensionalViewable T>
 constexpr auto entriesOf (T& t)
 {
-  return transformedRangeView(indicesOf(t),
-    [storage = Impl::storeMultiDimensional(t)](const auto& index) -> decltype(auto) {
-      return storage.get()[index];
-    });
+  using Storage = decltype(Impl::storeMultiDimensional(t));
+  return Impl::EntryRange<Storage>{Impl::storeMultiDimensional(t)};
 }
 
 //! Disallow ranges over temporaries
@@ -388,11 +507,19 @@ constexpr auto entriesOf (T&& t) = delete;
  * `row[j]` and iteration over the row elements. Since the rows are one-dimensional,
  * their `size()` is the number of elements, i.e., the number of columns of `t`.
  *
+ * The iterators of the range and of the rows provide the row and column index by
+ * `index()`, so that `Dune::sparseRange` gives the rows and elements together with
+ * their indices.
+ *
  * \b Example:
  * \code{.cpp}
    for (auto&& row : rowsOf(matrix))
      for (auto&& entry : row)
        entry = 0;
+
+   for (auto&& [row, i] : sparseRange(rowsOf(matrix)))
+     for (auto&& [entry, j] : sparseRange(row))
+       y[i] += entry * x[j];
  * \endcode
  *
  * \note The range refers to `t`. Thus, `t` must be an lvalue that lives longer than the range.
@@ -401,13 +528,7 @@ template <Concept::MultiDimensionalViewableOfRank<2> T>
 constexpr auto rowsOf (T& t)
 {
   using Storage = decltype(Impl::storeMultiDimensional(t));
-  using MD = std::remove_cvref_t<decltype(asMultiDimensional(t))>;
-  using index_type = typename MD::index_type;
-
-  Storage storage = Impl::storeMultiDimensional(t);
-  index_type rows = storage.get().extent(0);
-  return transformedRangeView(Dune::range(rows),
-    [storage](index_type i) { return Impl::RowView<Storage>{storage, i}; });
+  return Impl::RowRange<Storage>{Impl::storeMultiDimensional(t)};
 }
 
 //! Disallow ranges over temporaries

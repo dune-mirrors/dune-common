@@ -38,7 +38,9 @@ In order to build the DUNE core modules you need at least the following software
   describe all types accepted by `asMultiDimensional(t)`. Further,
   `indexSpaceSize(t)` returns the number of elements in the index space, which differs from
   `size()` for matrices, and `indicesOf(t)`, `entriesOf(t)`, and `rowsOf(t)` return ranges
-  over the multi-indices, the elements, and the rows.
+  over the multi-indices, the elements, and the rows. The iterators of `entriesOf(t)`, `rowsOf(t)`,
+  and of the rows provide the multi-index, row index, or column index by `index()`, so that
+  `sparseRange()` gives the elements together with their indices, as for sparse matrices.
 
 - Add the concepts `Dune::Concept::MultiDimensional<T>` and `Dune::Concept::MultiDimensionalOfRank<T,rank>`
   in `dune/common/concepts/multidimensional.hh` for objects with an `mdspan`-like interface, i.e.,

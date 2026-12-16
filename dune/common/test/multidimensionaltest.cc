@@ -6,6 +6,8 @@
 
 #include <array>
 #include <cstddef>
+#include <iterator>
+#include <ranges>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -15,6 +17,7 @@
 #include <dune/common/fmatrix.hh>
 #include <dune/common/fvector.hh>
 #include <dune/common/multidimensional.hh>
+#include <dune/common/rangeutilities.hh>
 #include <dune/common/scalarmatrixview.hh>
 #include <dune/common/scalarvectorview.hh>
 #include <dune/common/concepts/multidimensional.hh>
@@ -74,6 +77,28 @@ void fillRows (T& t)
     for (auto&& e : row)
       e = j++;
   }
+}
+
+// Matrix-vector product written with the indices provided by the iterators of
+// `rowsOf` and of the rows, in the style of the sparse matrices
+template <Concept::MultiDimensionalViewableOfRank<2> M>
+std::vector<double> multiply (const M& m, const std::vector<double>& x)
+{
+  std::vector<double> y(x.size() == 0 ? 0 : asMultiDimensional(m).extent(0), 0.0);
+  for (auto&& [row, i] : sparseRange(rowsOf(m)))
+    for (auto&& [m_ij, j] : sparseRange(row))
+      y[i] += m_ij * x[j];
+  return y;
+}
+
+// Sum of the entries weighted by their multi-index, using the indices of `entriesOf`
+template <Concept::MultiDimensionalViewableOfRank<2> M>
+double weightedSum (const M& m)
+{
+  double s = 0;
+  for (auto&& [m_ij, ij] : sparseRange(entriesOf(m)))
+    s += m_ij * (10*ij[0] + ij[1]);
+  return s;
 }
 
 // A container with `data()` and `size()`, where `size()` does not count the elements
@@ -249,6 +274,62 @@ int main ()
     testSuite.check(sumOfAllEntries(dm) == 3*6);
   }
 
+  { // indices provided by the iterators of rowsOf, the rows, and entriesOf
+    FieldMatrix<double,2,3> fm{{1,2,3},{4,5,6}};
+    const std::vector<double> x{1,1,1};
+    testSuite.check(multiply(fm, x) == std::vector<double>{6,15});
+    testSuite.check(weightedSum(fm) == 1*0 + 2*1 + 3*2 + 4*10 + 5*11 + 6*12);
+
+    std::size_t count = 0;
+    for (auto it = rowsOf(fm).begin(); it != rowsOf(fm).end(); ++it, ++count) {
+      testSuite.check(std::size_t(it.index()) == count, "row index");
+      auto row = *it;
+      std::size_t j = 0;
+      for (auto jt = row.begin(); jt != row.end(); ++jt, ++j) {
+        testSuite.check(std::size_t(jt.index()) == j, "column index");
+        testSuite.check(*jt == fm[count][j]);
+      }
+    }
+
+    // the multi-index is returned by value
+    auto it = entriesOf(fm).begin();
+    static_assert(std::is_same_v<decltype(it.index()), std::array<std::size_t,2>>);
+    ++it; ++it; ++it;
+    testSuite.check(it.index() == std::array<std::size_t,2>{1,0});
+    testSuite.check(*it == 4);
+
+    // writing through the indexed ranges
+    DynamicMatrix<double> dm(2,2);
+    for (auto&& [e, ij] : sparseRange(entriesOf(dm)))
+      e = 10*ij[0] + ij[1];
+    testSuite.check(dm == DynamicMatrix<double>{{0,1},{10,11}});
+    for (auto&& [row, i] : sparseRange(rowsOf(dm)))
+      for (auto&& [e, j] : sparseRange(row))
+        e = (i == j);
+    testSuite.check(dm == DynamicMatrix<double>{{1,0},{0,1}});
+
+    // contiguous ranges and mdspan
+    std::vector<double> vec{1,2,3};
+    std::size_t k = 0;
+    for (auto&& [e, i] : sparseRange(entriesOf(vec)))
+      testSuite.check(i[0] == k++ && e == vec[i[0]]);
+    std::array<double,6> data{1,2,3,4,5,6};
+    Std::mdspan<const double,Std::dims<2>> span(data.data(), 2, 3);
+    testSuite.check(multiply(span, x) == std::vector<double>{6,15});
+    testSuite.check(weightedSum(span) == weightedSum(fm));
+
+    // iterators are default constructible and the ranges are forward ranges
+    static_assert(std::ranges::random_access_range<decltype(rowsOf(fm))>);
+    static_assert(std::ranges::forward_range<decltype(entriesOf(fm))>);
+    static_assert(std::ranges::sized_range<decltype(entriesOf(fm))>);
+    static_assert(std::ranges::forward_range<decltype(indicesOf(fm))>);
+    static_assert(std::ranges::forward_range<decltype(*rowsOf(fm).begin())>);
+    testSuite.check(std::distance(entriesOf(fm).begin(), entriesOf(fm).end()) == 6);
+    testSuite.check(std::distance(indicesOf(fm).begin(), indicesOf(fm).end()) == 6);
+    auto it2 = entriesOf(fm).begin();
+    testSuite.check(*it2++ == 1 && *it2 == 2, "postfix increment");
+  }
+
   { // generic algorithms instantiated with the archetype
     std::array<double,6> data{1,2,3,4,5,6};
     Concept::Archetypes::MultiDimensional<double,Std::extents<int,2,3>> a{data.data()};
@@ -268,6 +349,12 @@ int main ()
 
     Concept::Archetypes::MultiDimensional<const double,Std::dims<1>> c{data.data(), Std::dims<1>(6)};
     testSuite.check(sumOfAllEntries(c) == 6);
+
+    // the indexed ranges use only the interface of the concept
+    std::array<double,6> data2{1,2,3,4,5,6};
+    Concept::Archetypes::MultiDimensional<const double,Std::extents<int,2,3>> d{data2.data()};
+    testSuite.check(multiply(d, std::vector<double>{1,1,1}) == std::vector<double>{6,15});
+    testSuite.check(weightedSum(d) == 1*0 + 2*1 + 3*2 + 4*10 + 5*11 + 6*12);
   }
 
   return testSuite.exit();
