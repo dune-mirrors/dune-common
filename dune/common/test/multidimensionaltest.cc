@@ -6,12 +6,15 @@
 
 #include <array>
 #include <cstddef>
+#include <span>
+#include <type_traits>
 #include <vector>
 
 #include <dune/common/dynmatrix.hh>
 #include <dune/common/dynvector.hh>
 #include <dune/common/fmatrix.hh>
 #include <dune/common/fvector.hh>
+#include <dune/common/multidimensional.hh>
 #include <dune/common/scalarmatrixview.hh>
 #include <dune/common/scalarvectorview.hh>
 #include <dune/common/concepts/multidimensional.hh>
@@ -43,6 +46,52 @@ void fill (M& m)
     for (typename M::index_type j = 0; j < m.extent(1); ++j)
       m[std::array{i,j}] = j;
 }
+
+template <Concept::MultiDimensionalViewable T>
+double sumOfAllEntries (const T& t)
+{
+  double s = 0;
+  for (const auto& e : entriesOf(t))
+    s += e;
+  return s;
+}
+
+template <Concept::MultiDimensionalViewable T>
+double sumOfAllEntriesByIndex (const T& t)
+{
+  const auto& md = asMultiDimensional(t);
+  double s = 0;
+  for (const auto& i : indicesOf(md))
+    s += md[i];
+  return s;
+}
+
+template <Concept::MultiDimensionalViewableOfRank<2> T>
+void fillRows (T& t)
+{
+  for (auto&& row : rowsOf(t)) {
+    double j = 0;
+    for (auto&& e : row)
+      e = j++;
+  }
+}
+
+// A container with `data()` and `size()`, where `size()` does not count the elements
+// behind `data()`, like `VariableBlockVector` in dune-istl. It must not be viewed as a
+// contiguous range of its elements.
+struct BlockedStorage
+{
+  std::vector<double> entries;
+  std::vector<std::span<double>> blocks;
+
+  double* data () { return entries.data(); }
+  const double* data () const { return entries.data(); }
+  std::size_t size () const { return blocks.size(); }
+  auto begin () { return blocks.begin(); }
+  auto end () { return blocks.end(); }
+  auto begin () const { return blocks.begin(); }
+  auto end () const { return blocks.end(); }
+};
 
 // Overloads for a specific rank are preferred over the rank-independent overload
 template <Concept::MultiDimensional T>
@@ -83,6 +132,22 @@ int main ()
   static_assert(not Concept::MultiDimensionalOfRank<FieldMatrix<double,2,3>,1>);
   static_assert(not Concept::MultiDimensionalOfRank<std::vector<double>,1>);
 
+  // types accepted by asMultiDimensional
+  static_assert(Concept::MultiDimensionalViewable<FieldMatrix<double,2,3>>);
+  static_assert(Concept::MultiDimensionalViewable<std::vector<double>&>);
+  static_assert(Concept::MultiDimensionalViewable<const std::array<double,3>&>);
+  static_assert(Concept::MultiDimensionalViewable<std::span<double>>);
+  static_assert(Concept::MultiDimensionalViewable<std::vector<double>>);
+  static_assert(Concept::MultiDimensionalViewable<double[3]>);
+  static_assert(not Concept::MultiDimensionalViewable<double>);
+  static_assert(not Concept::MultiDimensionalViewable<BlockedStorage>);
+
+  static_assert(Concept::MultiDimensionalViewableOfRank<std::vector<double>,1>);
+  static_assert(Concept::MultiDimensionalViewableOfRank<const std::array<double,3>&,1>);
+  static_assert(Concept::MultiDimensionalViewableOfRank<FieldMatrix<double,2,3>,2>);
+  static_assert(not Concept::MultiDimensionalViewableOfRank<std::vector<double>,2>);
+  static_assert(not Concept::MultiDimensionalViewableOfRank<double,0>);
+
   // overload resolution by rank
   static_assert(rankOverload(FieldMatrix<double,2,3>{}) == 2);
   static_assert(rankOverload(FieldVector<double,3>{}) == -1);
@@ -103,6 +168,87 @@ int main ()
     testSuite.check(sumOfEntries(span) == 4*3);
   }
 
+  { // asMultiDimensional
+    FieldMatrix<double,2,3> fm{{1,2,3},{4,5,6}};
+    testSuite.check(&asMultiDimensional(fm) == &fm, "asMultiDimensional(lvalue) returns reference");
+    static_assert(std::is_same_v<decltype(asMultiDimensional(FieldVector<double,2>{})), FieldVector<double,2>>);
+
+    std::vector<double> vec{1,2,3,4};
+    auto mvec = asMultiDimensional(vec);
+    static_assert(std::is_same_v<decltype(mvec), Std::mdspan<double,Std::dims<1>>>);
+    testSuite.check(mvec.extent(0) == 4);
+    testSuite.check(&mvec[std::array{2}] == &vec[2]);
+
+    const std::array<double,3> arr{1,2,3};
+    auto marr = asMultiDimensional(arr);
+    static_assert(std::is_same_v<decltype(marr), Std::mdspan<const double,Std::extents<std::size_t,3>>>);
+    testSuite.check(marr[std::array{1}] == 2);
+
+    auto mspan = asMultiDimensional(std::span<double,4>{vec});
+    static_assert(decltype(mspan)::static_extent(0) == 4);
+  }
+
+  { // indexSpaceSize differs from size() for matrices
+    FieldMatrix<double,2,3> fm;
+    testSuite.check(fm.size() == 2);
+    testSuite.check(indexSpaceSize(fm) == 6);
+    testSuite.check(indexSpaceSize(DynamicMatrix<double>(4,5)) == 20);
+    testSuite.check(indexSpaceSize(std::vector<double>(7)) == 7);
+    testSuite.check(indexSpaceSize(Std::mdarray<double,Std::extents<int,2,3,4>>{}) == 24);
+  }
+
+  { // indicesOf
+    std::vector<std::array<std::size_t,3>> indices;
+    for (const auto& i : indicesOf(Std::mdarray<double,Std::extents<std::size_t,2,1,3>>{}))
+      indices.push_back(i);
+    testSuite.check(indices.size() == 6);
+    testSuite.check(indices.front() == std::array<std::size_t,3>{0,0,0});
+    testSuite.check(indices[1] == std::array<std::size_t,3>{0,0,1});
+    testSuite.check(indices[3] == std::array<std::size_t,3>{1,0,0});
+    testSuite.check(indices.back() == std::array<std::size_t,3>{1,0,2});
+
+    std::size_t count = 0;
+    for ([[maybe_unused]] const auto& i : indicesOf(Std::mdarray<double,Std::extents<int>>{}))
+      ++count;
+    testSuite.check(count == 1, "rank-0 index space has one index");
+
+    count = 0;
+    for ([[maybe_unused]] const auto& i : indicesOf(DynamicMatrix<double>(0,3)))
+      ++count;
+    testSuite.check(count == 0, "empty index space has no index");
+  }
+
+  { // entriesOf and rowsOf
+    FieldMatrix<double,2,3> fm{{1,2,3},{4,5,6}};
+    testSuite.check(entriesOf(fm).size() == 6);
+    testSuite.check(sumOfAllEntries(fm) == 21);
+    testSuite.check(sumOfAllEntriesByIndex(fm) == 21);
+
+    std::vector<double> vec{1,2,3,4};
+    testSuite.check(sumOfAllEntries(vec) == 10);
+    testSuite.check(sumOfAllEntriesByIndex(vec) == 10);
+
+    for (auto& e : entriesOf(vec))
+      e = 1;
+    testSuite.check(sumOfAllEntries(vec) == 4);
+
+    std::size_t numRows = 0;
+    for (auto&& row : rowsOf(fm)) {
+      static_assert(Concept::MultiDimensionalOfRank<std::remove_cvref_t<decltype(row)>,1>);
+      testSuite.check(row.size() == 3);
+      testSuite.check(row.extent(0) == 3);
+      ++numRows;
+    }
+    testSuite.check(numRows == 2);
+
+    fillRows(fm);
+    testSuite.check(fm == FieldMatrix<double,2,3>{{0,1,2},{0,1,2}});
+
+    DynamicMatrix<double> dm(3,4);
+    fillRows(dm);
+    testSuite.check(sumOfAllEntries(dm) == 3*6);
+  }
+
   { // generic algorithms instantiated with the archetype
     std::array<double,6> data{1,2,3,4,5,6};
     Concept::Archetypes::MultiDimensional<double,Std::extents<int,2,3>> a{data.data()};
@@ -112,6 +258,16 @@ int main ()
 
     Concept::Archetypes::MultiDimensional<const double,Std::dims<2>> b{data.data(), Std::dims<2>(3,2)};
     testSuite.check(sumOfEntries(b) == 6);
+
+    // the utilities use only the interface of the concept
+    testSuite.check(sumOfAllEntries(a) == 6);
+    testSuite.check(sumOfAllEntriesByIndex(a) == 6);
+    testSuite.check(indexSpaceSize(a) == 6);
+    fillRows(a);
+    testSuite.check(sumOfAllEntries(a) == 6);
+
+    Concept::Archetypes::MultiDimensional<const double,Std::dims<1>> c{data.data(), Std::dims<1>(6)};
+    testSuite.check(sumOfAllEntries(c) == 6);
   }
 
   return testSuite.exit();

@@ -32,6 +32,14 @@ In order to build the DUNE core modules you need at least the following software
   combination with the older libstdc++ headers (libstdc++ 11 and 12.2), where
   Clang crashes on `operator/` of `std::experimental::simd`.
 
+- Add utilities for `Concept::MultiDimensional` objects in `dune/common/multidimensional.hh`:
+  `asMultiDimensional(t)` represents contiguous ranges, like `std::vector`, as `Std::mdspan`,
+  and the concepts `Concept::MultiDimensionalViewable<T>` and `Concept::MultiDimensionalViewableOfRank<T,rank>`
+  describe all types accepted by `asMultiDimensional(t)`. Further,
+  `indexSpaceSize(t)` returns the number of elements in the index space, which differs from
+  `size()` for matrices, and `indicesOf(t)`, `entriesOf(t)`, and `rowsOf(t)` return ranges
+  over the multi-indices, the elements, and the rows.
+
 - Add the concepts `Dune::Concept::MultiDimensional<T>` and `Dune::Concept::MultiDimensionalOfRank<T,rank>`
   in `dune/common/concepts/multidimensional.hh` for objects with an `mdspan`-like interface, i.e.,
   `extents()`, `extent(r)`, `rank()`, and element access `t[std::array{i,j,...}]`, of a fixed or
