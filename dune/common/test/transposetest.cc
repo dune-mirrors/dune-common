@@ -5,13 +5,83 @@
 #include <type_traits>
 #include <string>
 #include <cstddef>
+#include <functional>
 
 #include <dune/common/transpose.hh>
 #include <dune/common/fmatrix.hh>
 #include <dune/common/diagonalmatrix.hh>
+#include <dune/common/dynmatrix.hh>
+#include <dune/common/dynvector.hh>
 #include <dune/common/classname.hh>
 #include <dune/common/matrixconcepts.hh>
 #include <dune/common/test/testsuite.hh>
+
+// check that `at` represents the transposed of `a`, or `a` itself if `transposed == false`,
+// by comparing the sizes and the matrix-vector product
+template<class A, class AT>
+auto checkRepresents(const A& a, const AT& at, bool transposed, std::string name)
+{
+  Dune::TestSuite suite(name + " with A=" + Dune::className<A>());
+
+  std::size_t rows = transposed ? a.M() : a.N();
+  std::size_t cols = transposed ? a.N() : a.M();
+  suite.check(std::size_t(at.N()) == rows && std::size_t(at.M()) == cols)
+    << "Wrong size " << at.N() << "x" << at.M() << ", expected " << rows << "x" << cols;
+  if (std::size_t(at.N()) != rows || std::size_t(at.M()) != cols)
+    return suite;
+
+  Dune::DynamicVector<double> x(cols), y(rows), y_check(rows);
+  for (std::size_t j=0; j<cols; ++j)
+    x[j] = j+1;
+  at.mv(x, y);
+  if (transposed)
+    a.mtv(x, y_check);
+  else
+    a.mv(x, y_check);
+
+  suite.check((y - y_check).two_norm() == 0.0)
+    << "Wrong matrix-vector product " << y << ", expected " << y_check;
+  return suite;
+}
+
+// check transposition of transposed views and wrappers, see dune-common#442
+template<class A>
+void checkDoubleTranspose(Dune::TestSuite& suite, const A& a)
+{
+  // transpose of a temporary view
+  suite.subTest(checkRepresents(a, transpose(transposedView(a)), false,
+    "transpose(transposedView(a))"));
+
+  // transpose of a named view
+  {
+    auto at = transposedView(a);
+    suite.subTest(checkRepresents(a, at, true, "transposedView(a)"));
+    suite.subTest(checkRepresents(a, transpose(at), false, "transpose(at)"));
+    suite.subTest(checkRepresents(a, transposedView(at), false, "transposedView(at)"));
+    suite.subTest(checkRepresents(a, transpose(std::cref(at)), false, "transpose(std::cref(at))"));
+  }
+
+  // view of a temporary view, stored beyond the full expression
+  {
+    auto att = transposedView(transposedView(a));
+    suite.subTest(checkRepresents(a, att, false, "transposedView(transposedView(a))"));
+  }
+
+  // transpose of a wrapper storing the matrix by value
+  {
+    auto att = transpose(transpose(std::cref(a)));
+    suite.subTest(checkRepresents(a, att, false, "transpose(transpose(std::cref(a)))"));
+  }
+
+  // triple transposition
+  {
+    auto attt = transposedView(transposedView(transposedView(a)));
+    suite.subTest(checkRepresents(a, attt, true, "transposedView(transposedView(transposedView(a)))"));
+    suite.subTest(checkRepresents(a, transpose(transpose(transposedView(a))), true,
+      "transpose(transpose(transposedView(a)))"));
+  }
+}
+
 
 template<class A>
 void checkTranspose(Dune::TestSuite& suite, A a)
@@ -52,6 +122,8 @@ void checkTranspose(Dune::TestSuite& suite, A a)
 
     static_assert(Dune::Impl::IsDenseMatrix<A>::value == Dune::Impl::IsDenseMatrix<decltype(at)>::value);
   }
+
+  checkDoubleTranspose(suite, a);
 }
 
 
@@ -135,6 +207,16 @@ void checkTransposeProduct(Dune::TestSuite& suite, A a, B b_original)
   {
     auto b = b_original;
     auto bt = transposedView(b).asDense();
+    suite.subTest(checkAxBT(a,b,bt));
+  }
+
+  // Check with triple transposition of a view
+  {
+    auto b = b_original;
+    auto bt = transpose(transposedView(transposedView(b)));
+    suite.subTest(checkAxBT(a,b,bt));
+    // Check if bt refers to b
+    b *= 2;
     suite.subTest(checkAxBT(a,b,bt));
   }
 

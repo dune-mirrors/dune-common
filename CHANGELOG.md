@@ -16,6 +16,10 @@ In order to build the DUNE core modules you need at least the following software
 
 ## C++: Changelog
 
+- Fix transposing a transposed view: `transpose(transposedView(A))` returned
+  the transposed of `A` instead of a representation of `A`, and
+  `transposedView(transposedView(A))` referred to a temporary.
+
 - The optional Vc SIMD support now requires Vc >= 1.4.1.
 
 - Add SIMD support for `Vc::fixed_size_simd`. Since Vc v1.4 the lib

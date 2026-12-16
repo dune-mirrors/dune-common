@@ -261,7 +261,10 @@ auto transpose(const Matrix& matrix) {
 template<class Matrix,
   std::enable_if_t<not Impl::HasMemberFunctionTransposed<std::decay_t<Matrix>>::value, int> = 0>
 auto transpose(Matrix&& matrix) {
-  return Impl::TransposedMatrixWrapper(std::forward<Matrix>(matrix));
+  // Do not use class template argument deduction here: if `matrix` is itself a
+  // `TransposedMatrixWrapper`, it would deduce the copy constructor and return
+  // a copy of the argument instead of a wrapper around it.
+  return Impl::TransposedMatrixWrapper<std::decay_t<Matrix>>(std::forward<Matrix>(matrix));
 }
 
 
@@ -311,6 +314,21 @@ auto transpose(const std::reference_wrapper<Matrix>& matrix) {
 template<class Matrix>
 auto transposedView(const Matrix& matrix) {
   return transpose(std::cref(matrix));
+}
+
+/**
+ * \brief Create a view modelling the transposed of a temporary transposed view
+ *
+ * \param matrix The temporary transposed view or wrapper to be transposed.
+ *
+ * A temporary wrapper, e.g. the result of another call to `transposedView()`,
+ * is stored by value instead of by reference, so that the returned view does
+ * not refer to the temporary. A view stored by value still refers to the
+ * original matrix.
+ */
+template<class Matrix>
+auto transposedView(Impl::TransposedMatrixWrapper<Matrix>&& matrix) {
+  return transpose(std::move(matrix));
 }
 
 
