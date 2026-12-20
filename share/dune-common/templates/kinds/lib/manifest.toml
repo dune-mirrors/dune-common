@@ -1,0 +1,2 @@
+name = "lib"
+description = "Library: headers and a library target exported to other modules"

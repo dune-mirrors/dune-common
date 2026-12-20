@@ -1,0 +1,8 @@
+name = "cmake-macros"
+description = "CMake macros file that is run by this and all downstream modules"
+kinds = ["lib"]
+default = []
+
+[slots]
+cmake_module_path = 'list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake/modules")'
+cmake_subdirs = "add_subdirectory(cmake/modules)"

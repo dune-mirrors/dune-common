@@ -1,0 +1,30 @@
+name = "python"
+description = "Python bindings: precompiled (pybind11) and just-in-time generated"
+kinds = ["lib"]
+default = []
+
+[slots]
+cmake_subdirs = """
+if(DUNE_ENABLE_PYTHONBINDINGS)
+  add_subdirectory(python)
+endif()"""
+gitignore = """
+__pycache__/
+*.egg-info/"""
+readme = """
+## Python bindings
+
+With `-DDUNE_ENABLE_PYTHONBINDINGS=ON` (the default) the Python package
+`dune.{{ module.python_package }}` is built and installed into the Dune Python
+virtual environment of the build directory:
+
+```sh
+./build/run-in-dune-env python -c "import dune.{{ module.python_package }} as m; print(m.version())"
+```
+
+The package shows both kinds of bindings:
+
+- `python/dune/{{ module.python_package }}/_{{ module.python_package }}.cc`: bindings
+  compiled together with the module (pybind11).
+- `python/dune/{{ module.python_package }}/__init__.py`, `sum_jit()`: C++ code generated
+  and compiled on first use for the argument type, using `dune.generator`."""

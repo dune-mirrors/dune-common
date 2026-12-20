@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightInfo: Copyright © DUNE Project contributors, see file LICENSE.md in module root
+# SPDX-License-Identifier: LicenseRef-GPL-2.0-only-with-DUNE-exception
+
+# Templates for bin/duneproject.py
+#
+#   common/          files created for every project
+#   kinds/<kind>/    base template of a project kind (app, lib)
+#   plugins/<name>/  optional features
+#
+# Each component has a manifest.toml and a files/ tree. File contents and
+# paths are rendered with the Jinja2 subset implemented in duneproject.py.
+# A suffix .jinja is removed from file names. Use it for files that must not
+# exist under their real name here, e.g. dune.module (found by dunecontrol).
+
+format = 1
+version = "2.12"
+plugin_order = ["tests", "docs", "python", "cmake-macros", "git"]

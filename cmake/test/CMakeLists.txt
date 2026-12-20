@@ -66,3 +66,30 @@ else()
       PROPERTIES LABELS buildsystem
   )
 endif()
+
+# test bin/duneproject.py: the template engine, and that the generated projects
+# configure, build, and pass their tests
+if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.11)
+  set(_duneproject_test ${CMAKE_CURRENT_SOURCE_DIR}/duneproject/check_duneproject.py)
+  set(_duneproject_args
+    --duneproject ${PROJECT_SOURCE_DIR}/bin/duneproject.py
+    --output-root ${CMAKE_CURRENT_BINARY_DIR}/duneproject
+    --dune-common-dir ${PROJECT_BINARY_DIR}
+    --generator ${CMAKE_GENERATOR}
+    --cxx ${CMAKE_CXX_COMPILER}
+    --cmake ${CMAKE_COMMAND}
+    --ctest ${CMAKE_CTEST_COMMAND})
+  if(MPI_C_FOUND)
+    list(APPEND _duneproject_args --expect-mpi)
+  endif()
+  add_test(NAME duneprojectenginetest
+    COMMAND ${Python3_EXECUTABLE} ${_duneproject_test} ${_duneproject_args} engine)
+  set_tests_properties(duneprojectenginetest PROPERTIES LABELS buildsystem)
+  foreach(_variant app lib lib-header-only lib-all)
+    add_test(NAME duneproject-${_variant}-test
+      COMMAND ${Python3_EXECUTABLE} ${_duneproject_test} ${_duneproject_args} project ${_variant})
+    set_tests_properties(duneproject-${_variant}-test PROPERTIES
+      LABELS buildsystem
+      TIMEOUT 600)
+  endforeach()
+endif()

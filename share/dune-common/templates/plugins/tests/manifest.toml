@@ -1,0 +1,7 @@
+name = "tests"
+description = "Unit tests with dune_add_test and Dune::TestSuite"
+kinds = ["lib"]
+default = ["lib"]
+
+[slots]
+lib_subdirs = "add_subdirectory(test)"

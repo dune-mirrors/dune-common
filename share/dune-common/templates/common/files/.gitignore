@@ -1,0 +1,9 @@
+# build directories
+/build*/
+/build-*/
+
+# editor and tool files
+.vscode/
+.cache/
+compile_commands.json
+{{ slots.gitignore }}

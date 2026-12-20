@@ -1,0 +1,25 @@
+# Dune module information file
+# See https://www.dune-project.org/buildsystem/ for all possible entries.
+{% if kind == "app" %}
+# It is used by dunecontrol to find and build the dependencies first.
+{% endif %}
+
+Module: {{ module.name }}
+Version: {{ version }}
+Maintainer: {{ maintainer }}
+{% if author %}
+Author: {{ author }}
+{% endif %}
+Description: {{ description }}
+{% if url %}
+URL: {{ url }}
+{% endif %}
+# Required build dependencies
+Depends: {{ depends_line }}
+# Optional build dependencies
+{% if suggests %}
+Suggests: {{ suggests_line }}
+{% else %}
+#Suggests:
+{% endif %}
+{{ slots.dune_module }}

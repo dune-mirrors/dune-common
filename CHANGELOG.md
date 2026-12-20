@@ -80,6 +80,13 @@ In order to build the DUNE core modules you need at least the following software
   applies to the generated `set-dune-pythonpath` script and to the Python package
   metadata that reads `CMAKE_FLAGS` from the opts file.
 
+- Add the script `bin/duneproject.py` to create new Dune projects from templates
+  in `share/dune-common/templates`. It provides the kinds `lib` (a Dune module
+  exporting a library) and `app` (a plain CMake project using Dune modules), and
+  optional plugins, e.g., for tests, documentation, and Python bindings. It
+  requires Python >= 3.11 and no other packages. The script `bin/duneproject`
+  is still available.
+
 - Add the CMake option `DUNE_REQUIRE_PYTHONBINDINGS`. When enabled, missing
   Python development packages or other unmet requirements for building the
   Python bindings produce a `FATAL_ERROR` during configuration instead of a

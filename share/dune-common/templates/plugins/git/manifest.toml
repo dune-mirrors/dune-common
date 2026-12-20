@@ -1,0 +1,5 @@
+name = "git"
+description = "Initialize a git repository (files are staged, nothing is committed)"
+kinds = ["app", "lib"]
+default = ["app", "lib"]
+post = ["git-init"]

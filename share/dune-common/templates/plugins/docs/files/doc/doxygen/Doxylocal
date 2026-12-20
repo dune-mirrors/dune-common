@@ -1,0 +1,14 @@
+# Local changes to the doxygen configuration of {{ module.name }}.
+# Use '+=' to add files or directories to the lists.
+
+# Files and directories with documented sources
+INPUT                 += @top_srcdir@/dune/
+
+# Files and directories excluded from INPUT
+EXCLUDE               += @top_srcdir@/{{ module.include_dir }}/test
+
+# Files and directories with example code for the \include command
+# EXAMPLE_PATH          += @top_srcdir@/src
+
+# Files and directories with images for the \image command
+# IMAGE_PATH            += @top_srcdir@/doc/doxygen/images

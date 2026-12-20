@@ -5,6 +5,7 @@ install(PROGRAMS
   dune-add-spdx
   dune-ctest
   duneproject
+  duneproject.py
   dunecontrol
   dunepackaging.py
   dune-git-whitespace-hook

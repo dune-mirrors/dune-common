@@ -1,0 +1,7 @@
+name = "docs"
+description = "Doxygen documentation (target doxygen_<module>)"
+kinds = ["lib"]
+default = ["lib"]
+
+[slots]
+cmake_subdirs = "add_subdirectory(doc/doxygen)"
