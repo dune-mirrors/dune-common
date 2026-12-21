@@ -23,6 +23,7 @@ Examples::
 
 import argparse
 import datetime
+import fnmatch
 import os
 import re
 import shutil
@@ -51,6 +52,7 @@ class TemplateError(Exception):
 #   {% if expr %} ... {% elif expr %} ... {% else %} ... {% endif %}
 #   {% for name in expr %} ... {% endfor %}     (with loop.first/last/index)
 #   {# comment #}
+#   {% include expr %}   (a file relative to the template directory)
 # Expressions: dotted names, subscripts a[b], string/int literals, (), not,
 # and, or, ==, !=, in, not in. Undefined names are an error.
 #
@@ -97,6 +99,7 @@ FILTERS = {
     "lower": lambda v: str(v).lower(),
     "join": _filter_join,
     "list": list,
+    "format": lambda fmt, *args: str(fmt) % args,
     # select/reject(test, arg): the items for which the test is true/false
     "select": _filter_select,
     "reject": lambda value, test, *args: _filter_select(value, test, *args, negate=True),
@@ -322,6 +325,8 @@ class Template:
             node = ["for", m.group(1), _Expr(m.group(2), where), []]
             stack[-1][1].append(node)
             stack.append(("for", node[3], node))
+        elif word == "include":
+            stack[-1][1].append(("include", _Expr(rest, where), where))
         elif word == "endfor":
             if stack[-1][0] != "for":
                 raise TemplateError(f"{where}: 'endfor' without 'for'")
@@ -363,6 +368,23 @@ class Template:
                     local["loop"] = {"index": i + 1, "first": i == 0,
                                      "last": i == len(items) - 1}
                     self._render(node[3], local, out)
+            elif kind == "include":
+                out.append(include_template(_to_str(node[1](ctx)), ctx, node[2]))
+
+
+def include_template(name, ctx, where):
+    """Render the template file `name`, relative to the template directory
+    given by the context entry _template_dir."""
+    base = ctx.get("_template_dir")
+    if not base:
+        raise TemplateError(f"{where}: include without a template directory")
+    path = os.path.normpath(os.path.join(base, name))
+    if os.path.commonpath([os.path.abspath(base), os.path.abspath(path)]) != os.path.abspath(base):
+        raise TemplateError(f"{where}: include '{name}' is outside the template directory")
+    if not os.path.isfile(path):
+        raise TemplateError(f"{where}: include file '{name}' not found")
+    with open(path, encoding="utf-8") as f:
+        return Template(f.read(), name).render(ctx)
 
 
 class Defaulted(dict):
@@ -542,6 +564,10 @@ class Component:
         self.post = data.get("post", [])
         self.context = data.get("context", {})    # data tables added to the context
         self.notes = data.get("notes", [])        # templates of messages shown at the end
+        # options of a plugin: [options.<name>] with help, prompt, default (a
+        # template), suggestions, and pattern (a regular expression for the value)
+        self.options = data.get("options", {})
+        self.header = data.get("header")          # license header added to all files
         self.files_dir = os.path.join(path, "files")
 
     def files(self):
@@ -572,6 +598,13 @@ class TemplateSet:
         if os.path.isdir(plugin_dir):
             for d in sorted(os.listdir(plugin_dir)):
                 self.plugins[d] = Component(os.path.join(plugin_dir, d))
+        seen = {}
+        for p, c in self.plugins.items():
+            for name in c.options:
+                if name in seen:
+                    raise TemplateError(f"option '{name}' is defined by the plugins "
+                                        f"'{seen[name]}' and '{p}'")
+                seen[name] = p
         self.plugin_order = data.get("plugin_order", sorted(self.plugins))
 
     def select_plugins(self, kind, enable=(), disable=()):
@@ -668,11 +701,29 @@ def build_context(answers, plugins, known=None):
     }
 
 
+def join_slot(values):
+    """Join the contributions to a slot: blocks of several lines are separated
+    by an empty line, single lines (e.g. add_subdirectory calls) are not."""
+    out = values[0]
+    for prev, value in zip(values, values[1:]):
+        out += ("\n\n" if "\n" in prev or "\n" in value else "\n") + value
+    return out
+
+
 def render_project(tset, answers, plugins, known=None):
     """Return a dict mapping relative output paths to file contents."""
     ctx = build_context(answers, plugins, known)
+    ctx["_template_dir"] = tset.path
     components = ([tset.common] if tset.common else []) + [tset.kinds[answers["kind"]]] \
         + [tset.plugins[p] for p in plugins]
+
+    # option values, from the answers or the default. The answers are updated,
+    # so that the answers file contains the values used.
+    for comp in components:
+        for name, value in option_values(comp, answers, ctx).items():
+            if name in ctx:
+                raise TemplateError(f"{comp.name}: option '{name}' is already defined")
+            ctx[name] = answers[name] = value
 
     # data tables of the components, e.g. a list of known module URLs
     for comp in components:
@@ -688,7 +739,7 @@ def render_project(tset, answers, plugins, known=None):
             value = render_string(text, ctx, f"{comp.name}:slots.{slot}").strip("\n")
             if value:
                 slots.setdefault(slot, []).append(value)
-    ctx["slots"] = Defaulted("", {k: "\n".join(v) for k, v in slots.items()})
+    ctx["slots"] = Defaulted("", {k: join_slot(v) for k, v in slots.items()})
 
     out = {}
     for comp in components:
@@ -713,6 +764,80 @@ def render_project(tset, answers, plugins, known=None):
                 raise TemplateError(f"{comp.name}:{rel}: file '{target}' is generated twice")
             out[target] = content
     return out, ctx, components
+
+
+def add_headers(files, ctx, components):
+    """Add the license header of a component to all files.
+
+    The header table of a manifest has the entries text (a template), comments
+    (file name pattern -> comment style), and exclude (path patterns of files
+    without header). A comment style is either a line prefix, e.g. "#", or a
+    table with begin, prefix, and end, e.g. {begin = "<!--", end = "-->"}.
+    Patterns without '/' are matched against the file name, the others
+    against the path. A file without a comment style is an error.
+    """
+    headers = [c for c in components if c.header]
+    if not headers:
+        return files
+    if len(headers) > 1:
+        raise TemplateError("license headers are defined by more than one plugin: "
+                            + ", ".join(c.name for c in headers))
+    comp = headers[0]
+    text = render_string(comp.header["text"], ctx, f"{comp.name}:header").strip("\n")
+
+    def matches(path, pattern):
+        return fnmatch.fnmatchcase(path if "/" in pattern else os.path.basename(path), pattern)
+
+    out = {}
+    for path, content in files.items():
+        if any(matches(path, p) for p in comp.header.get("exclude", [])):
+            out[path] = content
+            continue
+        style = next((s for p, s in comp.header.get("comments", {}).items()
+                      if matches(path, p)), None)
+        if style is None:
+            raise TemplateError(f"{comp.name}: no comment style for the license header "
+                                f"of '{path}'; add one or exclude the file")
+        if isinstance(style, str):
+            style = {"prefix": style}
+        lines = [style.get("prefix", "") + (" " if style.get("prefix") and l else "") + l
+                 for l in text.split("\n")]
+        if style.get("begin"):
+            lines.insert(0, style["begin"])
+        if style.get("end"):
+            lines.append(style["end"])
+        header = "\n".join(lines) + "\n"
+        # keep a shebang line first
+        first = content.split("\n", 1)[0] + "\n" if content.startswith("#!") else ""
+        rest = content[len(first):]
+        out[path] = first + header + ("" if rest.startswith("\n") else "\n") + rest
+    return out
+
+
+def option_default(comp, name, ctx):
+    opt = comp.options[name]
+    return render_string(str(opt.get("default", "")), ctx, f"{comp.name}:options.{name}")
+
+
+def check_option(comp, name, value):
+    """An error message if the value does not match the pattern of the option."""
+    pattern = comp.options[name].get("pattern")
+    if pattern and not re.fullmatch(pattern, value):
+        return f"invalid value '{value}' for option '{name}' of plugin '{comp.name}'"
+    return None
+
+
+def option_values(comp, answers, ctx):
+    values = {}
+    for name in comp.options:
+        value = answers.get(name)
+        if value is None or value == "":
+            value = option_default(comp, name, ctx)
+        err = check_option(comp, name, value)
+        if err:
+            raise ValueError(err)
+        values[name] = value
+    return values
 
 
 def render_notes(components, ctx):
@@ -862,6 +987,26 @@ def interactive(args, answers, tset, known):
         answers["header_only"] = ask_yes_no("Header-only library", False)
 
 
+def ask_options(tset, plugins, answers, args, defaults, known, can_ask):
+    """Set the options of the selected plugins in the answers: from the command
+    line, the user config file, or asked. Missing values get their default."""
+    for p in plugins:
+        comp = tset.plugins[p]
+        for name, opt in comp.options.items():
+            value = getattr(args, "option_" + name, None) or defaults.get(name)
+            if value is None and can_ask:
+                ctx = build_context(answers, plugins, known)
+                if opt.get("suggestions"):
+                    print(f"  {opt.get('help', name)}, e.g.: " + ", ".join(opt["suggestions"]))
+                value = ask(f"  {opt.get('prompt', name)}", option_default(comp, name, ctx),
+                            lambda v: check_option(comp, name, v))
+            if value is not None:
+                err = check_option(comp, name, value)
+                if err:
+                    raise ValueError(err)
+                answers[name] = value
+
+
 # ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
@@ -902,12 +1047,22 @@ def main(argv=None):
     parser.add_argument("--no-check", action="store_true",
                         help="do not check that the dependencies can be found")
     parser.add_argument("--list", action="store_true", help="list kinds and plugins and exit")
-    args = parser.parse_args(argv)
 
-    tdir = args.template_dir or default_template_dir()
-    if not tdir:
+    # the options of the plugins are command line arguments as well
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--template-dir")
+    tdir = pre.parse_known_args(argv)[0].template_dir or default_template_dir()
+    tset = TemplateSet(tdir) if tdir and os.path.isdir(tdir) else None
+    if tset:
+        group = parser.add_argument_group("plugin options")
+        for p, c in tset.plugins.items():
+            for name, opt in c.options.items():
+                group.add_argument("--" + name.replace("_", "-"), dest="option_" + name,
+                                   metavar=name.upper(),
+                                   help=f"{opt.get('help', name)} (plugin {p})")
+    args = parser.parse_args(argv)
+    if not tset:
         sys.exit("Cannot find the duneproject templates (share/dune-common/templates).")
-    tset = TemplateSet(tdir)
 
     if args.list:
         print("Kinds:")
@@ -961,10 +1116,15 @@ def main(argv=None):
                      "or use --no-check.")
     try:
         plugins = tset.select_plugins(answers["kind"], split_list(args.with_), split_list(args.without))
+        ask_options(tset, plugins, answers, args, defaults, known, can_ask)
         files, ctx, components = render_project(tset, answers, plugins, known)
     except (ValueError, TemplateError) as e:
         sys.exit(f"Error: {e}")
     files[ANSWERS_FILE] = answers_file(tset, answers, plugins)
+    try:
+        files = add_headers(files, ctx, components)
+    except TemplateError as e:
+        sys.exit(f"Error: {e}")
 
     outdir = args.output or answers["name"]
     print(f"\nCreating {answers['kind']} '{answers['name']}' in {outdir}"

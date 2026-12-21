@@ -64,6 +64,22 @@ def test_engine(dp):
           == "a,c", "reject")
     check(r("{{ xs | select('in', ys) | join(',') }}", {"xs": ["a", "b"], "ys": {"b": 1}})
           == "b", "select with a dict")
+    check(r("{{ '%s-%s' | format(a, 2) }}", {"a": 1}) == "1-2", "format")
+    check(dp.join_slot(["a", "b"]) == "a\nb", "slot lines")
+    check(dp.join_slot(["a", "b\nc", "d"]) == "a\n\nb\nc\n\nd", "slot blocks")
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(tmp, "sub"))
+        with open(os.path.join(tmp, "sub", "a.txt"), "w") as f:
+            f.write("<{{ x }}>\n")
+        ctx = {"_template_dir": tmp, "x": 1, "n": "a"}
+        check(r("A\n{% include 'sub/%s.txt' | format(n) %}\nB\n", ctx) == "A\n<1>\nB\n",
+              "include")
+        for bad in ("{% include '../a.txt' %}", "{% include 'sub/b.txt' %}"):
+            try:
+                r(bad, ctx)
+            except dp.TemplateError:
+                continue
+            raise AssertionError(f"no error for '{bad}'")
     for bad in ("{{ undefined }}", "{% if x %}", "{% endif %}", "{{ x | nofilter }}",
                 "{{ x[1] }}", "{{ x[ }}"):
         try:
@@ -101,16 +117,24 @@ def test_engine(dp):
     for root, dirs, files in os.walk(tdir):
         check("dune.module" not in files, f"{root}/dune.module: name it dune.module.jinja")
 
-    # all variants render without errors
+    # all variants render without errors, each plugin alone and all together
     tset = dp.TemplateSet(tdir)
     for kind in tset.kinds:
-        for p in tset.plugins:
-            if kind in tset.plugins[p].kinds:
-                answers = dict(kind=kind, name="dune-x-y", depends="dune-common dune-grid",
-                               suggests="dune-istl", version="1.0", maintainer="a@b.c",
-                               author="", description="", url="", layout="split",
-                               header_only=False)
-                dp.render_project(tset, answers, tset.select_plugins(kind, [p]))
+        avail = [p for p in tset.plugins if kind in tset.plugins[p].kinds]
+        for selection in [[p] + tset.plugins[p].requires for p in avail] + [avail]:
+            answers = dict(kind=kind, name="dune-x-y", depends="dune-common dune-grid",
+                           suggests="dune-istl", version="1.0", maintainer="a@b.c",
+                           author="", description="", url="", layout="split",
+                           header_only=False)
+            plugins = tset.select_plugins(kind, selection)
+            files, ctx, components = dp.render_project(tset, answers, plugins)
+            files = dp.add_headers(files, ctx, components)
+            if "reuse" in plugins:
+                spdx = "SPDX-License-Identifier: " + ctx["license"]
+                for path, content in files.items():
+                    check(spdx in content or path == "LICENSE.md" or path.startswith("LICENSES/"),
+                          f"{kind}: {path} has no license header")
+
     print("engine: ok")
 
 
