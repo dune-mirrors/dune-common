@@ -25,6 +25,8 @@ VARIANTS = {
     "lib-header-only": ["lib", "dune-test-ho", "--header-only", "--layout", "joined"],
     "lib-all": ["lib", "dune-test-all", "--with", "python,cmake-macros,ci-gitlab",
                 "--layout", "hyphen"],
+    "lib-license": ["lib", "dune-test-license", "--with", "ci-gitlab,license,reuse,python",
+                    "--license", "MIT"],
 }
 
 
@@ -135,6 +137,21 @@ def test_engine(dp):
                     check(spdx in content or path == "LICENSE.md" or path.startswith("LICENSES/"),
                           f"{kind}: {path} has no license header")
 
+    # plugin options: defaults, given values, and the pattern
+    answers = dict(kind="lib", name="dune-x", depends="dune-common", suggests="", version="1.0",
+                   maintainer="a@b.c", author="", description="", url="", layout="split",
+                   header_only=False)
+    plugins = tset.select_plugins("lib", ["license"])
+    files, ctx, _ = dp.render_project(tset, dict(answers), plugins)
+    check(ctx["copyright_holder"] == "The dune-x contributors", "option default")
+    files, ctx, _ = dp.render_project(tset, dict(answers, license="MIT"), plugins)
+    check("Copyright (c)" in files["LICENSE.md"] and ctx["license"] == "MIT", "option value")
+    try:
+        dp.render_project(tset, dict(answers, license="no license"), plugins)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid license identifier accepted")
     print("engine: ok")
 
 
@@ -152,6 +169,13 @@ def test_project(args, variant):
     build = os.path.join(src, "build")
     run([sys.executable, args.duneproject, *gen, "--no-input", "--no-check",
          "--without", "git", "--maintainer", "test@example.org", "-o", src])
+    # before the build: the project is no git repository, so reuse would check
+    # the build directory as well
+    if os.path.exists(os.path.join(src, "REUSE.toml")):
+        if shutil.which("reuse"):
+            run(["reuse", "--root", src, "lint"])
+        else:
+            print("reuse not found, the license information is not checked")
     cmake = [args.cmake, "-S", src, "-B", build, f"-Ddune-common_DIR={args.dune_common_dir}",
              "-DDUNE_ENABLE_PYTHONBINDINGS=OFF"]
     if args.generator:

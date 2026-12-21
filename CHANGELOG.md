@@ -83,8 +83,9 @@ In order to build the DUNE core modules you need at least the following software
 - Add the script `bin/duneproject.py` to create new Dune projects from templates
   in `share/dune-common/templates`. It provides the kinds `lib` (a Dune module
   exporting a library) and `app` (a plain CMake project using Dune modules), and
-  optional plugins, e.g., for tests, documentation, Python bindings, and GitLab CI
-  jobs using the Docker images of the Dune project. It requires Python >= 3.11
+  optional plugins, e.g., for tests, documentation, Python bindings, GitLab CI
+  jobs using the Docker images of the Dune project, and license information with
+  SPDX headers following the REUSE specification. It requires Python >= 3.11
   and no other packages. The script `bin/duneproject` is still available.
 
 - Add the CMake option `DUNE_REQUIRE_PYTHONBINDINGS`. When enabled, missing

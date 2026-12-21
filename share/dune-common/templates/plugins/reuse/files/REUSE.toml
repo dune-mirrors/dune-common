@@ -1,0 +1,9 @@
+# License information of files that cannot have an SPDX header, e.g. data
+# files, see https://reuse.software/spec-3.3/#reusetoml
+version = 1
+{{ slots.reuse_annotations }}
+
+# [[annotations]]
+# path = ["data/**"]
+# SPDX-FileCopyrightText = "Copyright © {{ copyright_holder }}, see file AUTHORS.md"
+# SPDX-License-Identifier = "{{ license }}"

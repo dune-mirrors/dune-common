@@ -1,0 +1,43 @@
+name = "license"
+description = "License of the module (LICENSE.md) and its copyright holders (AUTHORS.md)"
+kinds = ["app", "lib"]
+default = []
+
+notes = ["""
+{% if license not in licenses %}
+The text of the license {{ license }} is not part of the templates: add it to
+LICENSE.md{% if plugins.reuse %} and LICENSES/{{ license }}.txt (e.g. with `reuse download {{ license }}`){% endif %}.
+{% endif %}"""]
+
+[options.license]
+help = "license of the module, an SPDX identifier"
+prompt = "License"
+default = "LicenseRef-GPL-2.0-only-with-DUNE-exception"
+suggestions = [
+  "LicenseRef-GPL-2.0-only-with-DUNE-exception", "GPL-2.0-or-later", "GPL-3.0-or-later",
+  "LGPL-3.0-or-later", "MIT", "BSD-3-Clause", "Apache-2.0",
+]
+pattern = "[A-Za-z0-9][A-Za-z0-9.+-]*"
+
+[options.copyright_holder]
+help = "copyright holder named in the license"
+prompt = "Copyright holder"
+default = "The {{ module.name }} contributors"
+
+[slots]
+readme = """
+## License
+
+{{ module.name }} is licensed under {% if license in licenses %}{{ licenses[license].name }}{% else %}`{{ license }}`{% endif %},
+see [LICENSE.md](LICENSE.md). The copyright holders are listed in [AUTHORS.md](AUTHORS.md)."""
+
+# The licenses whose text is in texts/<identifier>.txt. With copyright_in_text,
+# the text contains the copyright line.
+[context.licenses]
+"LicenseRef-GPL-2.0-only-with-DUNE-exception" = { name = "the GPL 2.0 with the DUNE runtime exception (the license of the Dune core modules)", copyright_in_text = false }
+"GPL-2.0-or-later" = { name = "the GPL 2.0 or later", copyright_in_text = false }
+"GPL-3.0-or-later" = { name = "the GPL 3.0 or later", copyright_in_text = false }
+"LGPL-3.0-or-later" = { name = "the LGPL 3.0 or later", copyright_in_text = false }
+"MIT" = { name = "the MIT license", copyright_in_text = true }
+"BSD-3-Clause" = { name = "the BSD 3-Clause license", copyright_in_text = true }
+"Apache-2.0" = { name = "the Apache License 2.0", copyright_in_text = false }

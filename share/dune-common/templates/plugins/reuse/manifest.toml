@@ -1,0 +1,47 @@
+name = "reuse"
+description = "SPDX license headers in all files and the REUSE layout (https://reuse.software)"
+kinds = ["app", "lib"]
+default = []
+requires = ["license"]
+
+[slots]
+readme = """
+All files have SPDX license headers following the REUSE specification. Check them
+with `reuse lint` (https://reuse.software). Files that cannot have a header,
+e.g. data files, are listed in REUSE.toml."""
+ci_jobs = """
+# Check that all files have license information (https://reuse.software)
+reuse:
+  stage: .pre
+  image:
+    name: docker.io/fsfe/reuse:latest
+    entrypoint: [""]
+  script:
+    - reuse lint"""
+
+[header]
+text = """
+SPDX-FileCopyrightText: Copyright © {{ copyright_holder }}, see file AUTHORS.md
+SPDX-License-Identifier: {{ license }}"""
+# The license texts need no header
+exclude = ["LICENSE.md", "LICENSES/*"]
+
+# Comment styles, the first matching pattern is used
+[header.comments]
+"*.cc" = "//"
+"*.hh" = "//"
+"*.cpp" = "//"
+"*.hpp" = "//"
+"*.h" = "//"
+"config.h.cmake" = "//"
+"*.cmake" = "#"
+"CMakeLists.txt" = "#"
+"*.py" = "#"
+"*.toml" = "#"
+"*.yml" = "#"
+"*.yaml" = "#"
+"*.sh" = "#"
+".gitignore" = "#"
+"dune.module" = "#"
+"Doxylocal" = "#"
+"*.md" = { begin = "<!--", end = "-->" }

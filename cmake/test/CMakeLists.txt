@@ -85,7 +85,7 @@ if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.11)
   add_test(NAME duneprojectenginetest
     COMMAND ${Python3_EXECUTABLE} ${_duneproject_test} ${_duneproject_args} engine)
   set_tests_properties(duneprojectenginetest PROPERTIES LABELS buildsystem)
-  foreach(_variant app lib lib-header-only lib-all)
+  foreach(_variant app lib lib-header-only lib-all lib-license)
     add_test(NAME duneproject-${_variant}-test
       COMMAND ${Python3_EXECUTABLE} ${_duneproject_test} ${_duneproject_args} project ${_variant})
     set_tests_properties(duneproject-${_variant}-test PROPERTIES

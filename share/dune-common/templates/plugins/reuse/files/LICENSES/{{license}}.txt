@@ -1,0 +1,3 @@
+{% if license in licenses %}
+{% include "plugins/license/texts/%s.txt" | format(license) %}
+{% endif %}
