@@ -558,6 +558,18 @@ class TemplateSet:
 # Rendering a project
 # ---------------------------------------------------------------------------
 
+def cmake_string(text):
+    """Quote text as a CMake quoted argument (no variable or escape expansion)."""
+    return '"' + re.sub(r'([\\"$])', r'\\\1', text) + '"'
+
+
+def cmake_version(version):
+    """The numeric part of a Dune version, e.g. 2.12 for 2.12-git, as accepted by
+    project(VERSION). Empty if the version does not start with a number."""
+    m = re.match(r"\d+(?:\.\d+){0,3}", version)
+    return m.group(0) if m else ""
+
+
 def build_context(answers, plugins):
     names = module_names(answers["name"], answers["layout"])
     depends = split_dependencies(answers["depends"])
@@ -580,6 +592,10 @@ def build_context(answers, plugins):
         "depends_line": " ".join(f"{n} {c}".strip() for n, c in depends),
         "suggests_line": " ".join(f"{n} {c}".strip() for n, c in suggests),
         "dep_libraries": " ".join(f"${{{n}_LIBRARIES}}" for n, c in depends),
+        "cmake_version": cmake_version(answers["version"]),
+        "cmake_description": cmake_string(
+            answers["description"] or f"{answers['name']} module"),
+        "cmake_url": cmake_string(answers["url"]),
         "plugins": Defaulted(False, {p: True for p in plugins}),
         "slots": Defaulted(""),
     }

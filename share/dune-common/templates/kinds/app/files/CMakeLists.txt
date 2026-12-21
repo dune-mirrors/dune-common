@@ -1,5 +1,15 @@
 cmake_minimum_required(VERSION 3.25)
-project({{ module.name }} LANGUAGES CXX)
+
+# The version, description, and URL repeat those in dune.module
+project({{ module.name }}
+{% if cmake_version %}
+  VERSION {{ cmake_version }}
+{% endif %}
+  DESCRIPTION {{ cmake_description }}
+{% if url %}
+  HOMEPAGE_URL {{ cmake_url }}
+{% endif %}
+  LANGUAGES CXX)
 
 # Find the Dune modules used by this program. Their own dependencies, e.g.
 # other Dune modules or MPI, are found automatically.
