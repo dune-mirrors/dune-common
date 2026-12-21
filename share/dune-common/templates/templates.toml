@@ -14,4 +14,4 @@
 
 format = 1
 version = "2.12"
-plugin_order = ["tests", "docs", "python", "cmake-macros", "git"]
+plugin_order = ["tests", "docs", "python", "cmake-macros", "ci-gitlab", "git"]

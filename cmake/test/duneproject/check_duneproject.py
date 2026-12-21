@@ -23,7 +23,8 @@ VARIANTS = {
     "app": ["app", "dune-testapp"],
     "lib": ["lib", "dune-test-lib"],
     "lib-header-only": ["lib", "dune-test-ho", "--header-only", "--layout", "joined"],
-    "lib-all": ["lib", "dune-test-all", "--with", "python,cmake-macros", "--layout", "hyphen"],
+    "lib-all": ["lib", "dune-test-all", "--with", "python,cmake-macros,ci-gitlab",
+                "--layout", "hyphen"],
 }
 
 
@@ -138,6 +139,17 @@ def test_project(args, variant):
     if gen[0] == "lib":
         run([args.cmake, "--build", build, "--target", "build_tests"])
     run([args.ctest, "--output-on-failure", "--no-tests=ignore"], cwd=build)
+    ci = os.path.join(src, ".gitlab-ci.yml")
+    if os.path.exists(ci):
+        try:
+            import yaml
+        except ImportError:
+            print("PyYAML not found, .gitlab-ci.yml is not checked")
+        else:
+            with open(ci) as f:
+                jobs = yaml.safe_load(f)
+            check(all("script" in v for k, v in jobs.items() if k.startswith("dune:")),
+                  ".gitlab-ci.yml: jobs without script")
     if gen[0] == "app":
         # the app is a plain CMake project: it must find MPI with AddMPIFlags
         out = subprocess.run([os.path.join(build, gen[1])], check=True,

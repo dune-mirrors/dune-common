@@ -1,0 +1,46 @@
+name = "ci-gitlab"
+description = "GitLab CI jobs using the Docker images of the Dune project"
+kinds = ["app", "lib"]
+default = []
+
+notes = ["""
+{% for d in dependency_order | reject("in", ci.image_modules) | reject("in", ci.module_urls) %}
+.gitlab-ci.yml: add the git URL of {{ d }} in the call of duneci-install-module.
+{% endfor %}"""]
+
+[slots]
+readme = """
+## Continuous integration
+
+The jobs in `.gitlab-ci.yml` build the module and run its tests in the Docker
+images of the Dune project (<https://gitlab.dune-project.org/docker/ci>). The
+images `dune:git-*` contain the core and staging modules; other dependencies are
+installed by `duneci-install-module` before each job."""
+
+# Modules that are installed in the images and the git URLs of other modules.
+# Keep in sync with https://gitlab.dune-project.org/docker/ci (dune-git/Dockerfile).
+[context.ci]
+registry = "registry.dune-project.org/docker/ci"
+image_modules = [
+  "dune-common", "dune-geometry", "dune-uggrid", "dune-grid", "dune-istl",
+  "dune-localfunctions", "dune-typetree", "dune-functions",
+]
+
+[context.ci.module_urls]
+"dune-alugrid" = "https://gitlab.dune-project.org/extensions/dune-alugrid.git"
+"dune-curvedgeometry" = "https://gitlab.dune-project.org/extensions/dune-curvedgeometry.git"
+"dune-curvedgrid" = "https://gitlab.dune-project.org/extensions/dune-curvedgrid.git"
+"dune-foamgrid" = "https://gitlab.dune-project.org/extensions/dune-foamgrid.git"
+"dune-gmsh" = "https://gitlab.dune-project.org/extensions/dune-gmsh.git"
+"dune-gmsh4" = "https://gitlab.dune-project.org/extensions/dune-gmsh4.git"
+"dune-grid-glue" = "https://gitlab.dune-project.org/extensions/dune-grid-glue.git"
+"dune-periodic" = "https://gitlab.dune-project.org/extensions/dune-periodic.git"
+"dune-spgrid" = "https://gitlab.dune-project.org/extensions/dune-spgrid.git"
+"dune-vtk" = "https://gitlab.dune-project.org/extensions/dune-vtk.git"
+"dune-pdelab" = "https://gitlab.dune-project.org/pdelab/dune-pdelab.git"
+"dune-testtools" = "https://gitlab.dune-project.org/quality/dune-testtools.git"
+"dune-assembler" = "https://gitlab.dune-project.org/staging/dune-assembler.git"
+"dune-matrix-vector" = "https://git.imp.fu-berlin.de/agnumpde/dune-matrix-vector.git"
+"dune-fufem" = "https://git.imp.fu-berlin.de/agnumpde/dune-fufem.git"
+"dune-solvers" = "https://git.imp.fu-berlin.de/agnumpde/dune-solvers.git"
+"dune-elasticity" = "https://git.imp.fu-berlin.de/agnumpde/dune-elasticity.git"

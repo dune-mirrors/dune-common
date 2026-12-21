@@ -1,0 +1,57 @@
+---
+# GitLab CI jobs of {{ module.name }}
+#
+# The jobs run in the Docker images of the Dune project, see
+# https://gitlab.dune-project.org/docker/ci. The images dune:git-<toolchain>
+# contain the core and staging modules of the master branch.
+{% if dependency_order | reject("in", ci.image_modules) %}
+
+# Other dependencies, installed in build order. With DUNECI_BRANCH_AUTO (the
+# default) a branch of the same name as the one tested here is used if it
+# exists, otherwise the default branch. Use --branch <name> to fix a branch.
+.dependencies: &dependencies
+{% for d in dependency_order | reject("in", ci.image_modules) %}
+{% if d in ci.module_urls %}
+  - duneci-install-module {{ ci.module_urls[d] }}
+{% else %}
+  # TODO: the git URL of {{ d }}
+  - duneci-install-module <URL of {{ d }}>
+{% endif %}
+{% endfor %}
+{% endif %}
+
+# The runners of gitlab.dune-project.org that run the Dune images
+default:
+  tags: [duneci]
+{% if kind == "app" %}
+
+# Build the program with dunecontrol and run it. duneci-standard-test cannot be
+# used: it runs the tests of a Dune module (target build_tests and ctest).
+.build-and-run: &build-and-run
+  - dunecontrol --opts=/duneci/dune.opts --current all
+  - dunecontrol --opts=/duneci/dune.opts --current bexec ./{{ module.name }}
+{% endif %}
+
+dune:git-gcc:
+  image: {{ ci.registry }}/dune:git-gcc
+{% if dependency_order | reject("in", ci.image_modules) %}
+  before_script: *dependencies
+{% endif %}
+{% if kind == "app" %}
+  script: *build-and-run
+{% else %}
+  script: duneci-standard-test
+{% endif %}
+
+dune:git-clang:
+  image: {{ ci.registry }}/dune:git-clang
+{% if dependency_order | reject("in", ci.image_modules) %}
+  before_script: *dependencies
+{% endif %}
+{% if kind == "app" %}
+  script: *build-and-run
+{% else %}
+  script: duneci-standard-test
+{% endif %}
+
+{{ slots.ci_jobs }}
