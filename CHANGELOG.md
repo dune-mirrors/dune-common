@@ -75,6 +75,13 @@ In order to build the DUNE core modules you need at least the following software
 
 ## Build system: Changelog
 
+- `AddMPIFlags.cmake` can be included in CMake projects that do not use
+  `dune_project()`, e.g., after `find_package(dune-common)`. If the target
+  `MPI::MPI_C` is not available, `add_dune_mpi_flags()` links against
+  `MPI::MPI_CXX`, so projects that enable only the CXX language can use MPI
+  with `find_package(MPI COMPONENTS CXX)`. Dune modules still link against
+  `MPI::MPI_C`.
+
 - `dunecontrol` now accepts opts files with Windows (CRLF) line endings. Carriage
   returns are ignored when reading the opts file and a warning is printed. The same
   applies to the generated `set-dune-pythonpath` script and to the Python package
