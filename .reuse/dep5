@@ -22,3 +22,37 @@ Copyright: Copyright © DUNE Project contributors, see file LICENSE.md in module
 License: LicenseRef-GPL-2.0-only-with-DUNE-exception
 Comment: The template files have no license headers, because they are copied
   into new user projects, which choose their own license.
+
+Files:
+  share/dune-common/templates/plugins/license/texts/GPL-2.0-or-later.txt
+  share/dune-common/templates/plugins/license/texts/GPL-3.0-or-later.txt
+  share/dune-common/templates/plugins/license/texts/LGPL-3.0-or-later.txt
+Copyright: Copyright (C) 1989, 1991, 2007 Free Software Foundation, Inc.
+License: LicenseRef-verbatim-license-text
+Comment: License documents of the Free Software Foundation, copied into new
+  projects by bin/duneproject.py.
+
+Files:
+  share/dune-common/templates/plugins/license/texts/LicenseRef-GPL-2.0-only-with-DUNE-exception.txt
+Copyright:
+  Copyright (C) 1989, 1991 Free Software Foundation, Inc.
+  Copyright © DUNE Project contributors, see file LICENSE.md in module root
+License: LicenseRef-verbatim-license-text
+Comment: The license of the Dune core modules: the wording of the DUNE runtime
+  exception and the GPL 2.0, copied into new projects by bin/duneproject.py.
+
+Files:
+  share/dune-common/templates/plugins/license/texts/Apache-2.0.txt
+Copyright: Copyright (C) 2004 The Apache Software Foundation
+License: LicenseRef-verbatim-license-text
+Comment: Copied into new projects by bin/duneproject.py.
+
+Files:
+  share/dune-common/templates/plugins/license/texts/MIT.txt
+  share/dune-common/templates/plugins/license/texts/BSD-3-Clause.txt
+Copyright:
+  Copyright (C) Massachusetts Institute of Technology
+  Copyright (C) The Regents of the University of California
+License: LicenseRef-verbatim-license-text
+Comment: License templates, copied into new projects by bin/duneproject.py.
+  The copyright line is a template placeholder filled in for the new project.

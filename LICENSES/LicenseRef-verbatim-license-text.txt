@@ -1,0 +1,9 @@
+Copies of license documents, distributed verbatim
+
+The files under this license are copies of license documents, as published
+by their authors. Everyone is permitted to copy and distribute verbatim
+copies of these license documents, but changing them is not allowed.
+
+The only intended change is to fill in the placeholder of the copyright line
+that some license documents contain for this purpose (e.g. "<year> <copyright
+holders>" in the MIT and BSD-3-Clause licenses).
