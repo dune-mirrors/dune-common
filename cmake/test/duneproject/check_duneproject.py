@@ -120,7 +120,7 @@ def test_project(args, variant):
         run([args.cmake, "--build", build, "--target", "build_tests"])
     run([args.ctest, "--output-on-failure", "--no-tests=ignore"], cwd=build)
     if gen[0] == "app":
-        # the app is a plain CMake project: it must get MPI from the Dune targets
+        # the app is a plain CMake project: it must find MPI with AddMPIFlags
         out = subprocess.run([os.path.join(build, gen[1])], check=True,
                              capture_output=True, text=True).stdout
         print(out)
