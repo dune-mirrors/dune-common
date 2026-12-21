@@ -51,8 +51,8 @@ class TemplateError(Exception):
 #   {% if expr %} ... {% elif expr %} ... {% else %} ... {% endif %}
 #   {% for name in expr %} ... {% endfor %}     (with loop.first/last/index)
 #   {# comment #}
-# Expressions: dotted names, string/int literals, (), not, and, or, ==, !=,
-# in, not in. Undefined names are an error.
+# Expressions: dotted names, subscripts a[b], string/int literals, (), not,
+# and, or, ==, !=, in, not in. Undefined names are an error.
 #
 # Whitespace control (like Jinja's trim_blocks + lstrip_blocks): a line that
 # contains only a {% ... %} tag or a comment is removed completely. A line that
@@ -74,17 +74,32 @@ _TOKEN_RE = re.compile(
 _EXPR_TOKEN_RE = re.compile(
     r"\s*(?:(?P<str>\"[^\"]*\"|'[^']*')|(?P<num>\d+)"
     r"|(?P<name>[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*)"
-    r"|(?P<op>==|!=|\(|\)|\||,))")
+    r"|(?P<op>==|!=|\(|\)|\[|\]|\.|\||,))")
 
 
 def _filter_join(value, sep=""):
     return sep.join(str(v) for v in value)
 
 
+TESTS = {
+    "in": lambda v, container: v in container,
+}
+
+
+def _filter_select(value, test, *args, negate=False):
+    if test not in TESTS:
+        raise TemplateError(f"unknown test '{test}'")
+    return [v for v in value if bool(TESTS[test](v, *args)) != negate]
+
+
 FILTERS = {
     "upper": lambda v: str(v).upper(),
     "lower": lambda v: str(v).lower(),
     "join": _filter_join,
+    "list": list,
+    # select/reject(test, arg): the items for which the test is true/false
+    "select": _filter_select,
+    "reject": lambda value, test, *args: _filter_select(value, test, *args, negate=True),
 }
 
 
@@ -171,6 +186,21 @@ class _Expr:
         return node
 
     def _parse_atom(self):
+        node = self._parse_primary()
+        while self._peek("[", "."):
+            if self._next()[1] == "[":
+                node = ("item", node, self._parse_or())
+                if not self._peek("]"):
+                    raise TemplateError(f"{self.where}: expected ']'")
+                self._next()
+            else:
+                if self.pos >= len(self.tokens) or self.tokens[self.pos][0] != "name":
+                    raise TemplateError(f"{self.where}: expected a name after '.'")
+                for part in self._next()[1].split("."):
+                    node = ("item", node, ("const", part))
+        return node
+
+    def _parse_primary(self):
         if self.pos >= len(self.tokens):
             raise TemplateError(f"{self.where}: incomplete expression")
         kind, value = self._next()
@@ -205,6 +235,12 @@ class _Expr:
                 except (KeyError, TypeError):
                     raise TemplateError(f"{self.where}: undefined variable '{node[1]}'") from None
             return value
+        if op == "item":
+            container, key = self._eval(node[1], ctx), self._eval(node[2], ctx)
+            try:
+                return container[key]
+            except (KeyError, IndexError, TypeError):
+                raise TemplateError(f"{self.where}: no entry '{key}'") from None
         if op == "not":
             return not self._eval(node[1], ctx)
         if op == "and":
@@ -504,6 +540,8 @@ class Component:
         self.requires = data.get("requires", [])
         self.slots = data.get("slots", {})
         self.post = data.get("post", [])
+        self.context = data.get("context", {})    # data tables added to the context
+        self.notes = data.get("notes", [])        # templates of messages shown at the end
         self.files_dir = os.path.join(path, "files")
 
     def files(self):
@@ -570,7 +608,33 @@ def cmake_version(version):
     return m.group(0) if m else ""
 
 
-def build_context(answers, plugins):
+def dependency_order(names, known):
+    """All modules needed to build a module with the direct dependencies `names`,
+    in build order: dependencies before the modules that need them.
+
+    The required dependencies of each module are read from the dune.module files
+    of the modules found locally (`known` maps names to directories). Modules
+    that are not found are kept in the given order, without their dependencies.
+    """
+    order, visiting = [], set()
+
+    def visit(name):
+        if name in order or name in visiting:
+            return
+        visiting.add(name)
+        if name in known:
+            info = parse_dune_module(os.path.join(known[name], "dune.module"))
+            for dep, _ in split_dependencies(info.get("depends", "")):
+                visit(dep)
+        visiting.discard(name)
+        order.append(name)
+
+    for name in names:
+        visit(name)
+    return order
+
+
+def build_context(answers, plugins, known=None):
     names = module_names(answers["name"], answers["layout"])
     depends = split_dependencies(answers["depends"])
     suggests = split_dependencies(answers["suggests"])
@@ -588,6 +652,9 @@ def build_context(answers, plugins):
         "suggests": [{"name": n, "constraint": c} for n, c in suggests],
         "depends_names": [n for n, c in depends],
         "suggests_names": [n for n, c in suggests],
+        # all required and suggested modules, with the required dependencies of
+        # the modules found locally, in build order
+        "dependency_order": dependency_order([n for n, c in depends + suggests], known or {}),
         # helpers that would otherwise clash with CMake's ${...} syntax
         "depends_line": " ".join(f"{n} {c}".strip() for n, c in depends),
         "suggests_line": " ".join(f"{n} {c}".strip() for n, c in suggests),
@@ -601,11 +668,18 @@ def build_context(answers, plugins):
     }
 
 
-def render_project(tset, answers, plugins):
+def render_project(tset, answers, plugins, known=None):
     """Return a dict mapping relative output paths to file contents."""
-    ctx = build_context(answers, plugins)
+    ctx = build_context(answers, plugins, known)
     components = ([tset.common] if tset.common else []) + [tset.kinds[answers["kind"]]] \
         + [tset.plugins[p] for p in plugins]
+
+    # data tables of the components, e.g. a list of known module URLs
+    for comp in components:
+        for key, value in comp.context.items():
+            if key in ctx:
+                raise TemplateError(f"{comp.name}: context entry '{key}' is already defined")
+            ctx[key] = value
 
     # collect the slot contributions of all plugins first
     slots = {}
@@ -634,10 +708,22 @@ def render_project(tset, answers, plugins):
             if not content.strip():
                 continue
             content = re.sub(r"\n{3,}", "\n\n", content)
+            content = content.rstrip("\n") + "\n"
             if target in out:
                 raise TemplateError(f"{comp.name}:{rel}: file '{target}' is generated twice")
             out[target] = content
     return out, ctx, components
+
+
+def render_notes(components, ctx):
+    """The non-empty notes of the components, rendered with the context."""
+    notes = []
+    for comp in components:
+        for i, text in enumerate(comp.notes):
+            note = render_string(text, ctx, f"{comp.name}:notes[{i}]").strip()
+            if note:
+                notes.append(note)
+    return notes
 
 
 def toml_value(v):
@@ -875,7 +961,7 @@ def main(argv=None):
                      "or use --no-check.")
     try:
         plugins = tset.select_plugins(answers["kind"], split_list(args.with_), split_list(args.without))
-        files, ctx, components = render_project(tset, answers, plugins)
+        files, ctx, components = render_project(tset, answers, plugins, known)
     except (ValueError, TemplateError) as e:
         sys.exit(f"Error: {e}")
     files[ANSWERS_FILE] = answers_file(tset, answers, plugins)
@@ -898,6 +984,11 @@ def main(argv=None):
             f.write(content)
         print(f"  {rel}")
     run_post_actions(outdir, components, args.no_input)
+    notes = render_notes(components, ctx)
+    if notes:
+        print("\nNotes:")
+        for note in notes:
+            print("  - " + note.replace("\n", "\n    "))
 
     print(f"\nDone. Next steps:\n"
           f"  dunecontrol --only={answers['name']} all\n"

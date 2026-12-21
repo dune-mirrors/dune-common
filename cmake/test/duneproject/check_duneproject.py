@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 VARIANTS = {
     "app": ["app", "dune-testapp"],
@@ -55,7 +56,15 @@ def test_engine(dp):
     check(r("a\n  {{ s }}\nb\n", {"s": ""}) == "a\nb\n", "empty slot removes the line")
     check(r("{# comment #}\nx{# c #}\n", {}) == "x\n", "comments")
     check(r("${CMAKE_VAR} @V@", {}) == "${CMAKE_VAR} @V@", "CMake syntax is untouched")
-    for bad in ("{{ undefined }}", "{% if x %}", "{% endif %}", "{{ x | nofilter }}"):
+    t = {"a": {"b": [1, 2]}, "k": "a"}
+    check(r("{{ t[k]['b'][0] }}", {"t": t, "k": "a"}) == "1", "subscript")
+    check(r("{{ t[k].b[1] }}", {"t": t, "k": "a"}) == "2", "subscript and attribute")
+    check(r("{{ xs | reject('in', ys) | join(',') }}", {"xs": ["a", "b", "c"], "ys": ["b"]})
+          == "a,c", "reject")
+    check(r("{{ xs | select('in', ys) | join(',') }}", {"xs": ["a", "b"], "ys": {"b": 1}})
+          == "b", "select with a dict")
+    for bad in ("{{ undefined }}", "{% if x %}", "{% endif %}", "{{ x | nofilter }}",
+                "{{ x[1] }}", "{{ x[ }}"):
         try:
             r(bad, {"x": 1})
         except dp.TemplateError:
@@ -75,6 +84,16 @@ def test_engine(dp):
         except ValueError:
             continue
         raise AssertionError(f"invalid name '{bad}' accepted")
+
+    # dependency order: required dependencies of found modules come first
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, deps in (("dune-a", ""), ("dune-b", "dune-a"), ("dune-c", "dune-b dune-a")):
+            os.makedirs(os.path.join(tmp, name))
+            with open(os.path.join(tmp, name, "dune.module"), "w") as f:
+                f.write(f"Module: {name}\nDepends: {deps}\n")
+        known = dp.find_modules([tmp])
+        check(dp.dependency_order(["dune-c", "dune-x"], known)
+              == ["dune-a", "dune-b", "dune-c", "dune-x"], "dependency order")
 
     # dunecontrol must not find template files as Dune modules
     tdir = dp.default_template_dir()
